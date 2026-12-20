@@ -103,6 +103,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.automirrored.filled.FormatTextdirectionRToL
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DesktopWindows
@@ -1260,6 +1261,8 @@ fun CircleToSearchScreen(
     // Translator overlay mode: Circle to Search chrome hidden, the frozen screenshot
     // stays visible as the backdrop under the module's scan/result overlays.
     var isTranslatorMode by remember { mutableStateOf(false) }
+    // Lift: tap an object to cut it out on-device (MobileSAM).
+    var isLiftMode by remember { mutableStateOf(false) }
 
     // Instant OCR over the screenshot: scan animation boxes while recognizing, then the
     // recognized source words — tap a word to select and copy (original text, no translation).
@@ -3605,6 +3608,18 @@ fun CircleToSearchScreen(
                                 }
                             }
 
+                            // Lift — tap an object to cut it out as a transparent PNG.
+                            BottomBarButton(stringResource(R.string.label_lift), { Icon(Icons.Default.ContentCut, null, modifier = Modifier.size(22.dp)) }) {
+                                if (screenshot != null) {
+                                    selectionRect = null
+                                    selectedBitmap = null
+                                    isSearching = false
+                                    currentPathPoints.clear()
+                                    scope.launch { selectionAnim.snapTo(0f) }
+                                    isLiftMode = true
+                                }
+                            }
+
                             // Gallery — camera-or-gallery sheet. Neither tile needs a
                             // permission: the camera writes into our FileProvider, and
                             // the gallery tile opens the system photo picker.
@@ -3643,6 +3658,36 @@ fun CircleToSearchScreen(
                             }
                         }
                 )
+            }
+
+            // Lift mode overlay — above the chips and the selection toolbar.
+            if (isLiftMode && screenshot != null && !isTranslatorMode) {
+                Box(modifier = Modifier.fillMaxSize().zIndex(2600f)) {
+                    com.akslabs.circletosearch.lift.LiftOverlay(
+                        capture = screenshot,
+                        onClose = { isLiftMode = false },
+                        onSearch = { cutout, bounds ->
+                            isLiftMode = false
+                            // Search the cutout like a circled area at the object's bounds.
+                            val viewW = if (canvasSizePx.width > 0) canvasSizePx.width else screenshot.width
+                            val viewH = if (canvasSizePx.height > 0) canvasSizePx.height else screenshot.height
+                            val t = fitMapping(viewW.toFloat(), viewH.toFloat(), screenshot.width.toFloat(), screenshot.height.toFloat())
+                            selectionRect = Rect(
+                                (t.offsetX + bounds.left * t.scale).toInt(),
+                                (t.offsetY + bounds.top * t.scale).toInt(),
+                                (t.offsetX + bounds.right * t.scale).toInt(),
+                                (t.offsetY + bounds.bottom * t.scale).toInt(),
+                            )
+                            currentPathPoints.clear()
+                            scope.launch {
+                                selectionAnim.snapTo(0f)
+                                selectionAnim.animateTo(1f, tween(600))
+                                selectedBitmap = cutout
+                                isSearching = true
+                            }
+                        },
+                    )
+                }
             }
 
             // 4. Selection Actions (Copy/Share/Save/Pin) - in-window toolbar styled like the

@@ -161,6 +161,8 @@ androidComponents {
 
 dependencies {
     implementation(project(":OCR-translation"))
+    implementation(project(":lift"))
+    implementation(libs.onnxruntime.android)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)

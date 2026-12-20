@@ -231,6 +231,8 @@ class OverlayActivity : ComponentActivity() {
              com.akslabs.circletosearch.data.BitmapRepository.clear()
              com.akslabs.circletosearch.utils.InstantOcrStore.clear()
              com.akslabs.circletosearch.utils.StorageUtils.clearAppCache(this)
+             // Free the Lift model sessions and the cached image embedding.
+             com.akslabs.circletosearch.lift.LiftEngine.release()
         }
     }
 

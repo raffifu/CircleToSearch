@@ -45,3 +45,4 @@ dependencyResolutionManagement {
 rootProject.name = "CircleToSearch"
 include(":app")
 include(":OCR-translation")
+include(":lift")
