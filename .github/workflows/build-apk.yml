@@ -5,6 +5,8 @@ on:
     branches: ["*"]
     tags-ignore:
       - 'v*'
+  # Lets you run the build from the Actions tab (Run workflow).
+  workflow_dispatch:
 
 permissions:
   contents: read
