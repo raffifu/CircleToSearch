@@ -2,7 +2,8 @@ name: Build APK
 
 on:
   push:
-    branches: ["*"]
+    # "**" so branches with a slash (feature/...) get an APK too; "*" skips them.
+    branches: ["**"]
     tags-ignore:
       - 'v*'
   # Lets you run the build from the Actions tab (Run workflow).
