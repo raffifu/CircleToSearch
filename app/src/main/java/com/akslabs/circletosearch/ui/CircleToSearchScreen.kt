@@ -3645,7 +3645,7 @@ fun CircleToSearchScreen(
                 )
             }
 
-            // 4. Selection Actions (Share/Save/Pin) - in-window toolbar styled like the
+            // 4. Selection Actions (Copy/Share/Save/Pin) - in-window toolbar styled like the
             // system text-selection toolbar. Drawn inside the scaffold content so the
             // bottom sheet always covers it (lower z than the sheet).
             if (selectionRect != null && selectionAnim.value == 1f && !isTranslatorMode) {
@@ -3672,10 +3672,10 @@ fun CircleToSearchScreen(
                     Box(
                         modifier = Modifier
                             .offset(
-                                x = (centerX - 160.dp).coerceIn(0.dp, screenWidth - 320.dp),
+                                x = (centerX - 170.dp).coerceIn(0.dp, (screenWidth - 340.dp).coerceAtLeast(0.dp)),
                                 y = if (topPx > 200f) (topDp - 72.dp).coerceAtLeast(16.dp) else (bottomDp + 16.dp).coerceAtMost(screenHeight - 80.dp)
                             )
-                            .width(320.dp),
+                            .width(340.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         androidx.compose.material3.Surface(
@@ -3685,29 +3685,13 @@ fun CircleToSearchScreen(
                             shadowElevation = 8.dp
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                // SHARE
+                                // COPY — puts the full capture (Fullscreen) or the circled
+                                // crop on the clipboard as a PNG.
                                 androidx.compose.material3.FilledTonalButton(
                                     onClick = {
-                                        if (selectedBitmap != null) {
-                                            scope.launch {
-                                                try {
-                                                    val fileName = "selection_${java.util.UUID.randomUUID()}.png"
-                                                    val path = ImageUtils.saveBitmap(context, selectedBitmap!!, fileName)
-                                                    val file = java.io.File(path)
-                                                    val uri = androidx.core.content.FileProvider.getUriForFile(context, "com.akslabs.circletosearch.fileprovider", file)
-                                                    val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                                        type = "image/png"
-                                                        putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                                                        clipData = android.content.ClipData.newRawUri("Selection", uri)
-                                                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                    }
-                                                    context.startActivity(android.content.Intent.createChooser(shareIntent, context.getString(R.string.share_chooser_title)).apply {
-                                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                    })
-                                                } catch (e: Exception) {
-                                                    android.util.Log.e("CircleToSearch", "Failed to share selection", e)
-                                                }
+                                        selectedBitmap?.let { bmp ->
+                                            if (com.akslabs.circletosearch.utils.ImageActions.copyToClipboard(context, bmp)) {
+                                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                             }
                                         }
                                     },
@@ -3718,7 +3702,33 @@ fun CircleToSearchScreen(
                                         contentColor = MaterialTheme.colorScheme.onSurface
                                     ),
                                     elevation = null,
-                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)
+                                ) {
+                                    Text(
+                                        stringResource(R.string.copy),
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.Normal
+                                        )
+                                    )
+                                }
+
+                                // SHARE
+                                androidx.compose.material3.FilledTonalButton(
+                                    onClick = {
+                                        selectedBitmap?.let { bmp ->
+                                            com.akslabs.circletosearch.utils.ImageActions.share(
+                                                context, bmp, context.getString(R.string.share_chooser_title)
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.height(48.dp),
+                                    shape = CircleShape,
+                                    colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = Color.Transparent,
+                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    elevation = null,
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)
                                 ) {
                                     Text(
                                         stringResource(R.string.label_share),
@@ -3748,7 +3758,7 @@ fun CircleToSearchScreen(
                                         contentColor = MaterialTheme.colorScheme.onSurface
                                     ),
                                     elevation = null,
-                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)
                                 ) {
                                     Text(
                                         stringResource(R.string.save),
@@ -3777,7 +3787,7 @@ fun CircleToSearchScreen(
                                         contentColor = MaterialTheme.colorScheme.onSurface
                                     ),
                                     elevation = null,
-                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)
                                 ) {
                                     Text(
                                         stringResource(R.string.pin),

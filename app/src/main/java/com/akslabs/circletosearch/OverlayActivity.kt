@@ -59,6 +59,8 @@ class OverlayActivity : ComponentActivity() {
         dev.davidv.translator.ui.theme.typographyOverride =
             com.akslabs.circletosearch.ui.theme.AppFlexTypography
         android.util.Log.d("CircleToSearch", "OverlayActivity onCreate")
+        // Drop copied images older than a day (recent ones may still be on the clipboard).
+        com.akslabs.circletosearch.utils.ImageActions.pruneClipboard(this)
         
         // Allow chrome://inspect attachment for diagnosing engine tabs (debug builds only)
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {

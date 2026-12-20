@@ -131,6 +131,8 @@
     <string name="toast_failed_to_save">Failed to save</string>
     <string name="toast_accessibility_permission_needed">Allow accessibility permission to use this feature</string>
     <string name="toast_copied">Copied</string>
+    <string name="toast_image_copied">Image copied</string>
+    <string name="toast_image_copy_failed">Couldn\'t copy the image</string>
     <string name="toast_cannot_open_link">Cannot open link</string>
     <string name="toast_text_copied">Text copied \u2713</string>
     <string name="toast_image_not_found">Image file not found</string>
