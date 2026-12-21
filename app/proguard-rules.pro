@@ -63,3 +63,6 @@
 -dontwarn java.awt.**
 -dontwarn com.sun.jna.**
 
+
+# ONNX Runtime (Lift): JNI looks these classes and members up by name.
+-keep class ai.onnxruntime.** { *; }

@@ -18,7 +18,10 @@ object StorageUtils {
         try {
             val cacheDir = context.cacheDir
             if (cacheDir != null && cacheDir.isDirectory) {
-                deleteDir(cacheDir)
+                // Keep copied images: the user may paste them after the overlay closes.
+                cacheDir.listFiles()
+                    ?.filter { it.name != ImageActions.CLIPBOARD_DIR }
+                    ?.forEach { deleteDir(it) }
                 Log.d(TAG, "Application cache cleared successfully")
             }
         } catch (e: Exception) {

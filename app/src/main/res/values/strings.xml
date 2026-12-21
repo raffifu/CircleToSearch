@@ -131,6 +131,8 @@
     <string name="toast_failed_to_save">Failed to save</string>
     <string name="toast_accessibility_permission_needed">Allow accessibility permission to use this feature</string>
     <string name="toast_copied">Copied</string>
+    <string name="toast_image_copied">Image copied</string>
+    <string name="toast_image_copy_failed">Couldn\'t copy the image</string>
     <string name="toast_cannot_open_link">Cannot open link</string>
     <string name="toast_text_copied">Text copied \u2713</string>
     <string name="toast_image_not_found">Image file not found</string>
@@ -522,4 +524,22 @@
     <string name="trigger_hw_notice">Hardware button triggers need the accessibility service enabled.</string>
     <string name="label_translator_title">Offline Translator</string>
     <string name="label_translator_subtitle">Open the translator home screen</string>
+    <!-- Lift: cut an object out of the capture -->
+    <string name="label_lift">Lift</string>
+    <string name="lift_hint_tap">Tap an object to lift it</string>
+    <string name="lift_hint_lifted">Tap another object, or double-tap to copy</string>
+    <string name="lift_hint_preparing">Getting ready…</string>
+    <string name="lift_downloading">Downloading the Lift model</string>
+    <string name="lift_download_title">Download the Lift model?</string>
+    <string name="lift_download_body">Lift cuts objects out on your phone with MobileSAM. It needs a one-time download of about %1$d MB from Hugging Face. After that it works offline.</string>
+    <string name="lift_download_confirm">Download</string>
+    <string name="lift_download_progress">Downloading %1$d of %2$d MB</string>
+    <string name="lift_download_failed">The download didn\'t finish. Check your connection and try again.</string>
+    <string name="lift_prepare_failed">Lift couldn\'t run on this image</string>
+    <string name="lift_nothing_here">Nothing to lift there</string>
+    <string name="lift_search">Search</string>
+    <string name="lift_close">Close Lift</string>
+    <!-- Circle → cutout -->
+    <string name="web_search">Web search</string>
+    <string name="circle_finding_object">Finding the object in your circle</string>
 </resources>

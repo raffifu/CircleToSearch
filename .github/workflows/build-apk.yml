@@ -2,9 +2,12 @@ name: Build APK
 
 on:
   push:
-    branches: ["*"]
+    # "**" so branches with a slash (feature/...) get an APK too; "*" skips them.
+    branches: ["**"]
     tags-ignore:
       - 'v*'
+  # Lets you run the build from the Actions tab (Run workflow).
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -53,11 +56,47 @@ jobs:
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest
 
+      - name: Cache Lift models
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/lift-models
+          key: lift-models-${{ hashFiles('lift/src/main/kotlin/com/akslabs/circletosearch/lift/LiftModels.kt') }}
+
+      # Pipeline unit tests, plus the real MobileSAM models on a synthetic image
+      # (downloads them and checks size and SHA-256 first).
+      - name: Run Lift tests
+        env:
+          LIFT_MODEL_DIR: ${{ runner.temp }}/lift-models
+        run: ./gradlew :lift:test
+
       - name: Run Android lint
         run: ./gradlew lintDebug
 
       - name: Build Release APK (unsigned)
         run: ./gradlew assembleRelease
+
+      # Without the KEYSTORE_* secrets the release APK comes out unsigned, and Android
+      # refuses to install unsigned APKs. Sign test builds with the runner's debug key
+      # (a new key on each runner, so uninstall the previous test build first).
+      - name: Sign release APK with a debug key (test builds)
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BT_DIR=$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)
+          KS="$HOME/.android/debug.keystore"
+          if [ ! -f "$KS" ]; then
+            mkdir -p "$HOME/.android"
+            keytool -genkeypair -keystore "$KS" -storepass android -alias androiddebugkey \
+              -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          for apk in app/build/outputs/apk/release/*-unsigned.apk; do
+            [ -e "$apk" ] || continue
+            out="${apk%-unsigned.apk}-debugsigned.apk"
+            "$BT_DIR/apksigner" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android \
+              --ks-key-alias androiddebugkey --v4-signing-enabled false --out "$out" "$apk"
+            "$BT_DIR/apksigner" verify --print-certs "$out"
+            rm "$apk"
+          done
 
       - name: Find release APKs
         id: find-apk

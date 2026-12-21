@@ -52,6 +52,19 @@ jobs:
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest
 
+      - name: Cache Lift models
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/lift-models
+          key: lift-models-${{ hashFiles('lift/src/main/kotlin/com/akslabs/circletosearch/lift/LiftModels.kt') }}
+
+      # Pipeline unit tests, plus the real MobileSAM models on a synthetic image
+      # (downloads them and checks size and SHA-256 first).
+      - name: Run Lift tests
+        env:
+          LIFT_MODEL_DIR: ${{ runner.temp }}/lift-models
+        run: ./gradlew :lift:test
+
       - name: Run Android lint
         run: ./gradlew lintDebug
 
