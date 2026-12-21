@@ -79,19 +79,24 @@ class SamSegmenter(
         }
     }
 
-    /** Runs the mask decoder for [points] and returns the best-scoring mask. */
-    fun decode(embedding: SamEmbedding, points: List<SamPoint>): SamMask {
-        require(points.isNotEmpty()) { "need at least one point" }
+    /**
+     * Runs the mask decoder for [points] and/or [box] (x0, y0, x1, y1, encoded image's
+     * frame) and returns the best mask. With a box, SAM's single-mask output is used,
+     * as Segment Anything recommends for box prompts.
+     */
+    fun decode(embedding: SamEmbedding, points: List<SamPoint>, box: FloatArray? = null): SamMask {
+        require(points.isNotEmpty() || box != null) { "need a point or a box" }
+        require(box == null || box.size == 4) { "box is x0, y0, x1, y1" }
         val names = decoder.inputInfo.keys
         check("image_embeddings" in names && "point_coords" in names) {
             "unsupported decoder inputs: $names"
         }
         val w = embedding.imageWidth
         val h = embedding.imageHeight
-        // Points go in the 1024 frame; a padding point (label -1) ends the prompt
-        // because no box is given.
+        // Points go in the 1024 frame. A box is two corner points (labels 2 and 3);
+        // without one, a padding point (label -1) ends the prompt.
         val toInput = INPUT_SIZE.toFloat() / max(w, h)
-        val n = points.size + 1
+        val n = points.size + if (box != null) 2 else 1
         val coords = FloatArray(n * 2)
         val labels = FloatArray(n)
         points.forEachIndexed { i, p ->
@@ -99,7 +104,17 @@ class SamSegmenter(
             coords[i * 2 + 1] = p.y * toInput
             labels[i] = if (p.positive) 1f else 0f
         }
-        labels[n - 1] = -1f
+        if (box != null) {
+            val i = points.size
+            coords[i * 2] = box[0] * toInput
+            coords[i * 2 + 1] = box[1] * toInput
+            coords[i * 2 + 2] = box[2] * toInput
+            coords[i * 2 + 3] = box[3] * toInput
+            labels[i] = 2f
+            labels[i + 1] = 3f
+        } else {
+            labels[n - 1] = -1f
+        }
 
         val tensors = LinkedHashMap<String, OnnxTensor>()
         try {
@@ -124,7 +139,7 @@ class SamSegmenter(
                 val mw = mShape[3].toInt()
                 val iouBuf = iouTensor.floatBuffer
                 val ious = FloatArray(iouBuf.remaining()).also { iouBuf.get(it) }
-                val best = pickMask(ious, k)
+                val best = pickMask(ious, k, preferSingle = box != null)
                 val all = masksTensor.floatBuffer
                 val plane = mw * mh
                 val logits = FloatArray(plane)
@@ -152,9 +167,11 @@ class SamSegmenter(
         /**
          * With 4 masks (SAM's multimask export) index 0 is the single-mask output and
          * 1..3 are the multimask candidates; for a single click SAM picks the best of
-         * 1..3 by predicted IoU. Otherwise take the best overall.
+         * 1..3 by predicted IoU; for a box it uses 0 ([preferSingle]). Otherwise take
+         * the best overall.
          */
-        internal fun pickMask(ious: FloatArray, k: Int): Int {
+        internal fun pickMask(ious: FloatArray, k: Int, preferSingle: Boolean = false): Int {
+            if (preferSingle && k == 4) return 0
             val range = if (k == 4) 1 until 4 else 0 until k
             return range.maxByOrNull { ious.getOrElse(it) { Float.NEGATIVE_INFINITY } } ?: 0
         }

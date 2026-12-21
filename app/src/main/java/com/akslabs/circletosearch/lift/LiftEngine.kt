@@ -116,6 +116,49 @@ object LiftEngine {
         }
     }
 
+    /**
+     * Cuts out the object inside [box] (capture pixels), as drawn by a circle. SAM gets
+     * the box as its prompt, and the mask is kept inside it. Returns null when nothing
+     * clear is there (tiny mask or low score) or [prepare] hasn't run for this capture,
+     * so the caller can keep the plain crop.
+     */
+    suspend fun liftInBox(capture: Bitmap, box: Rect): LiftResult? = withContext(Dispatchers.Default) {
+        lock.withLock {
+            val prepared = cache?.takeIf { it.source.get() === capture } ?: return@withLock null
+            val sam = segmenter ?: return@withLock null
+            val emb = prepared.embedding
+            val sx = emb.imageWidth.toFloat() / prepared.pixels.width
+            val sy = emb.imageHeight.toFloat() / prepared.pixels.height
+            val started = System.currentTimeMillis()
+            val mask = sam.decode(
+                emb, emptyList(),
+                floatArrayOf(box.left * sx, box.top * sy, box.right * sx, box.bottom * sy),
+            )
+            if (mask.score < MIN_BOX_SCORE) return@withLock null
+            val mx = mask.width.toFloat() / prepared.pixels.width
+            val my = mask.height.toFloat() / prepared.pixels.height
+            val bx0 = (box.left * mx).toInt(); val by0 = (box.top * my).toInt()
+            val bx1 = kotlin.math.ceil(box.right * mx).toInt(); val by1 = kotlin.math.ceil(box.bottom * my).toInt()
+            val raw = BooleanArray(mask.logits.size) { mask.logits[it] > 0f }
+            val inside = MaskOps.clipToBox(raw, mask.width, mask.height, bx0, by0, bx1, by1)
+            val insideLogits = FloatArray(mask.logits.size) { if (inside[it]) mask.logits[it] else -1f }
+            val clean = MaskOps.clean(
+                insideLogits, mask.width, mask.height, (bx0 + bx1) / 2, (by0 + by1) / 2,
+            ) ?: return@withLock null
+            if (MaskOps.coverage(clean, mask.width, bx0, by0, bx1, by1) < MIN_BOX_COVERAGE) return@withLock null
+            val cut = MaskOps.cutout(prepared.pixels, clean, insideLogits, mask.width, mask.height)
+                ?: return@withLock null
+            Log.d(TAG, "box decode + cutout ${System.currentTimeMillis() - started} ms, score ${mask.score}")
+            val bitmap = Bitmap.createBitmap(cut.image.pixels, cut.image.width, cut.image.height, Bitmap.Config.ARGB_8888)
+            LiftResult(bitmap, Rect(cut.left, cut.top, cut.right, cut.bottom))
+        }
+    }
+
+    /** Below this predicted IoU the box cutout is not trusted; the crop is used instead. */
+    private const val MIN_BOX_SCORE = 0.5f
+    /** An object must fill at least this share of the circled box to count. */
+    private const val MIN_BOX_COVERAGE = 0.04f
+
     /** Frees the sessions and the cached embedding (the overlay is closing). */
     fun release() {
         releaseScope.launch {

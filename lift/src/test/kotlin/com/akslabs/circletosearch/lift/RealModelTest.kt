@@ -62,6 +62,23 @@ class RealModelTest {
             val iou = inter.toFloat() / union
             println("IoU with the disc: $iou")
             assertTrue("IoU $iou too low", iou > 0.85f)
+
+            // Box prompt, as a circle gives: a loose box around the disc.
+            val pad = 60f
+            val box = floatArrayOf((cx - r - pad) * scale, (cy - r - pad) * scale, (cx + r + pad) * scale, (cy + r + pad) * scale)
+            t = System.nanoTime()
+            val boxMask = sam.decode(emb, emptyList(), box)
+            println("box decode: ${(System.nanoTime() - t) / 1_000_000} ms, score ${boxMask.score}")
+            var bi = 0; var bu = 0
+            for (y in 0 until boxMask.height) for (x in 0 until boxMask.width) {
+                val truth = hypot(x / scale - cx, y / scale - cy) <= r
+                val on = boxMask.logits[y * boxMask.width + x] > 0f
+                if (truth && on) bi++
+                if (truth || on) bu++
+            }
+            val boxIou = bi.toFloat() / bu
+            println("box IoU with the disc: $boxIou")
+            assertTrue("box IoU $boxIou too low", boxIou > 0.85f)
         }
     }
 }

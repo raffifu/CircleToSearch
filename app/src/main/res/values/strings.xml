@@ -539,4 +539,7 @@
     <string name="lift_nothing_here">Nothing to lift there</string>
     <string name="lift_search">Search</string>
     <string name="lift_close">Close Lift</string>
+    <!-- Circle → cutout -->
+    <string name="web_search">Web search</string>
+    <string name="circle_finding_object">Finding the object in your circle</string>
 </resources>

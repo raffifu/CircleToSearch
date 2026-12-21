@@ -135,6 +135,31 @@ object MaskOps {
         return Cutout(ArgbImage(rw, rh, out), left, top)
     }
 
+    /**
+     * Keeps only mask pixels inside the box (x0, y0, x1, y1, mask frame), so a circle's
+     * cutout never reaches outside what was circled.
+     */
+    fun clipToBox(mask: BooleanArray, width: Int, height: Int, x0: Int, y0: Int, x1: Int, y1: Int): BooleanArray {
+        val l = x0.coerceIn(0, width); val r = x1.coerceIn(0, width)
+        val t = y0.coerceIn(0, height); val b = y1.coerceIn(0, height)
+        return BooleanArray(mask.size) { i ->
+            val x = i % width; val y = i / width
+            mask[i] && x >= l && x < r && y >= t && y < b
+        }
+    }
+
+    /** Share of the box (x0, y0, x1, y1, mask frame) that [mask] covers, 0..1. */
+    fun coverage(mask: BooleanArray, width: Int, x0: Int, y0: Int, x1: Int, y1: Int): Float {
+        val area = (x1 - x0).toLong() * (y1 - y0)
+        if (area <= 0) return 0f
+        var on = 0L
+        for (i in mask.indices) if (mask[i]) {
+            val x = i % width; val y = i / width
+            if (x in x0 until x1 && y in y0 until y1) on++
+        }
+        return on.toFloat() / area
+    }
+
     /** About half a low-res pixel of softening at full resolution, at least 1 px. */
     fun defaultFeather(sourceWidth: Int, maskWidth: Int): Int =
         max(1, (sourceWidth.toFloat() / maskWidth * 0.6f).roundToInt())
