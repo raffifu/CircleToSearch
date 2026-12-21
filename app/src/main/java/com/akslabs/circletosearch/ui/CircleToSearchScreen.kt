@@ -1263,6 +1263,45 @@ fun CircleToSearchScreen(
     var isTranslatorMode by remember { mutableStateOf(false) }
     // Lift: tap an object to cut it out on-device (MobileSAM).
     var isLiftMode by remember { mutableStateOf(false) }
+    // Circle → cutout: after a circle, SAM cuts out the object inside it and the search
+    // waits for the Web search button instead of starting by itself.
+    var waitForWebSearch by remember { mutableStateOf(false) }
+    var circleCutout by remember { mutableStateOf<com.akslabs.circletosearch.lift.LiftResult?>(null) }
+    var isCutting by remember { mutableStateOf(false) }
+    var cutGeneration by remember { mutableStateOf(0) }
+    var cutJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    /** Runs SAM with the circled box (capture pixels); without the model the crop stays. */
+    fun startCircleCutout(capture: Bitmap, bitmapRect: Rect) {
+        cutJob?.cancel()
+        circleCutout = null
+        val gen = ++cutGeneration
+        if (!com.akslabs.circletosearch.lift.LiftEngine.isModelReady(context)) {
+            isCutting = false
+            return
+        }
+        isCutting = true
+        cutJob = scope.launch {
+            try {
+                com.akslabs.circletosearch.lift.LiftEngine.prepare(context, capture)
+                val result = com.akslabs.circletosearch.lift.LiftEngine.liftInBox(capture, bitmapRect)
+                if (gen == cutGeneration) circleCutout = result
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                android.util.Log.e("CircleToSearch", "circle cutout failed", e)
+            } finally {
+                if (gen == cutGeneration) isCutting = false
+            }
+        }
+    }
+
+    fun clearCircleCutout() {
+        cutJob?.cancel()
+        cutGeneration++
+        circleCutout = null
+        isCutting = false
+    }
 
     // Instant OCR over the screenshot: scan animation boxes while recognizing, then the
     // recognized source words — tap a word to select and copy (original text, no translation).
@@ -1366,7 +1405,10 @@ fun CircleToSearchScreen(
                 else -> { isResizing = false; activeHandle = null }
             }
 
-            if (isResizing) return
+            if (isResizing) {
+                clearCircleCutout()
+                return
+            }
         }
 
         // Clear previous state if starting new draw
@@ -1421,7 +1463,10 @@ fun CircleToSearchScreen(
             // image space first (the Fit display may letterbox/scale the bitmap).
             if (bmp != null && selectionRect != null) {
                 val t = fitMapping(viewW.toFloat(), viewH.toFloat(), bmp.width.toFloat(), bmp.height.toFloat())
-                selectedBitmap = ImageUtils.cropBitmap(bmp, fitCrop(selectionRect!!, t, bmp.width, bmp.height))
+                val bitmapRect = fitCrop(selectionRect!!, t, bmp.width, bmp.height)
+                waitForWebSearch = true
+                selectedBitmap = ImageUtils.cropBitmap(bmp, bitmapRect)
+                startCircleCutout(bmp, bitmapRect)
             }
         } else if (currentPathPoints.isNotEmpty()) {
             var minX = Float.MAX_VALUE
@@ -1468,7 +1513,11 @@ fun CircleToSearchScreen(
                     currentPathPoints.clear() // Hide the drawn circle
                     if (bmp != null) {
                         val t = fitMapping(viewW.toFloat(), viewH.toFloat(), bmp.width.toFloat(), bmp.height.toFloat())
-                        selectedBitmap = ImageUtils.cropBitmap(bmp, fitCrop(rect, t, bmp.width, bmp.height))
+                        val bitmapRect = fitCrop(rect, t, bmp.width, bmp.height)
+                        // The search waits for Web search; the crop is the fallback image.
+                        waitForWebSearch = true
+                        selectedBitmap = ImageUtils.cropBitmap(bmp, bitmapRect)
+                        startCircleCutout(bmp, bitmapRect)
                     }
                     scope.launch {
                         selectionAnim.animateTo(1f, tween(600))
@@ -1477,6 +1526,13 @@ fun CircleToSearchScreen(
                 }
             }
         }
+    }
+
+    // No selection, no cutout: drop it (and any SAM run) whenever the selection clears.
+    // waitForWebSearch stays as it is: turning it off here would start a search for the
+    // old crop that the user never asked for.
+    LaunchedEffect(selectionRect == null) {
+        if (selectionRect == null) clearCircleCutout()
     }
 
     // Lifecycle reset: When screenshot changes, reset selection and modes
@@ -2293,8 +2349,13 @@ fun CircleToSearchScreen(
                     webViews.clear()
                 }
 
-                LaunchedEffect(selectedBitmap) {
+                LaunchedEffect(selectedBitmap, waitForWebSearch) {
                     if (selectedBitmap == null) return@LaunchedEffect
+                    // A circle waits for the Web search button (nothing uploads before it).
+                    if (waitForWebSearch) {
+                        isLoading = false
+                        return@LaunchedEffect
+                    }
                     // Privacy: "Off" — the crop stays on-device; nothing uploads and
                     // nothing ever leaves the device.
                     if (visualSearchOff) {
@@ -2622,6 +2683,30 @@ fun CircleToSearchScreen(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize()
                     )
+
+                    // Circle cutout: dim the capture and draw the cut-out object on top,
+                    // under the selection frame and its handles.
+                    val cutoutShown = circleCutout
+                    if (cutoutShown != null && selectionRect != null && !isTranslatorMode) {
+                        val cutoutImage = remember(cutoutShown) { cutoutShown.bitmap.asImageBitmap() }
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawRect(Color.Black.copy(alpha = 0.5f))
+                            val s = min(size.width / screenshot.width, size.height / screenshot.height)
+                            val ox = (size.width - screenshot.width * s) / 2f
+                            val oy = (size.height - screenshot.height * s) / 2f
+                            drawImage(
+                                image = cutoutImage,
+                                dstOffset = androidx.compose.ui.unit.IntOffset(
+                                    (ox + cutoutShown.bounds.left * s).toInt(),
+                                    (oy + cutoutShown.bounds.top * s).toInt(),
+                                ),
+                                dstSize = IntSize(
+                                    (cutoutShown.bounds.width() * s).toInt().coerceAtLeast(1),
+                                    (cutoutShown.bounds.height() * s).toInt().coerceAtLeast(1),
+                                ),
+                            )
+                        }
+                    }
 
 
                     // Tint Overlay (Punch-out style) — dimmed during normal CTS use,
@@ -3598,6 +3683,8 @@ fun CircleToSearchScreen(
                                     val viewW = if (canvasSizePx.width > 0) canvasSizePx.width else screenshot.width
                                     val viewH = if (canvasSizePx.height > 0) canvasSizePx.height else screenshot.height
                                     selectionRect = Rect(0, 0, viewW, viewH)
+                                    clearCircleCutout()
+                                    waitForWebSearch = false
                                     currentPathPoints.clear()
                                     scope.launch { 
                                         selectionAnim.snapTo(0f)
@@ -3660,6 +3747,34 @@ fun CircleToSearchScreen(
                 )
             }
 
+            // While SAM cuts out the circled object.
+            if (isCutting && selectionRect != null && !isTranslatorMode) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(top = 16.dp)
+                        .zIndex(2100f),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    androidx.compose.material3.Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = CircleShape,
+                        tonalElevation = 4.dp,
+                        shadowElevation = 6.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(stringResource(R.string.circle_finding_object), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+
             // Lift mode overlay — above the chips and the selection toolbar.
             if (isLiftMode && screenshot != null && !isTranslatorMode) {
                 Box(modifier = Modifier.fillMaxSize().zIndex(2600f)) {
@@ -3679,6 +3794,8 @@ fun CircleToSearchScreen(
                                 (t.offsetY + bounds.bottom * t.scale).toInt(),
                             )
                             currentPathPoints.clear()
+                            clearCircleCutout()
+                            waitForWebSearch = false
                             scope.launch {
                                 selectionAnim.snapTo(0f)
                                 selectionAnim.animateTo(1f, tween(600))
@@ -3713,14 +3830,15 @@ fun CircleToSearchScreen(
                 ) {
                     val screenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
                     val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
-                    val centerX = (leftDp + rightDp) / 2
+                    // The cutout (transparent PNG) when SAM found the object, else the crop.
+                    val actionBitmap = circleCutout?.bitmap ?: selectedBitmap
                     Box(
                         modifier = Modifier
                             .offset(
-                                x = (centerX - 170.dp).coerceIn(0.dp, (screenWidth - 340.dp).coerceAtLeast(0.dp)),
                                 y = if (topPx > 200f) (topDp - 72.dp).coerceAtLeast(16.dp) else (bottomDp + 16.dp).coerceAtMost(screenHeight - 80.dp)
                             )
-                            .width(340.dp),
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         androidx.compose.material3.Surface(
@@ -3729,12 +3847,51 @@ fun CircleToSearchScreen(
                             tonalElevation = 4.dp,
                             shadowElevation = 8.dp
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                // COPY — puts the full capture (Fullscreen) or the circled
-                                // crop on the clipboard as a PNG.
+                            Row(
+                                modifier = Modifier
+                                    .widthIn(max = screenWidth - 16.dp)
+                                    .horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // WEB SEARCH — a circle waits for this: search with the
+                                // cutout (on white, engines get a JPEG) or the plain crop.
+                                if (waitForWebSearch) {
+                                    androidx.compose.material3.Button(
+                                        onClick = {
+                                            val cut = circleCutout
+                                            val query = if (cut != null) {
+                                                val flat = Bitmap.createBitmap(cut.bitmap.width, cut.bitmap.height, Bitmap.Config.ARGB_8888)
+                                                android.graphics.Canvas(flat).apply {
+                                                    drawColor(android.graphics.Color.WHITE)
+                                                    drawBitmap(cut.bitmap, 0f, 0f, null)
+                                                }
+                                                flat
+                                            } else selectedBitmap
+                                            if (query != null) {
+                                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                                selectedBitmap = query
+                                                waitForWebSearch = false
+                                            }
+                                        },
+                                        enabled = !isCutting,
+                                        modifier = Modifier.height(48.dp).padding(start = 4.dp),
+                                        shape = CircleShape,
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)
+                                    ) {
+                                        Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            stringResource(R.string.web_search),
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    }
+                                }
+
+                                // COPY — puts the full capture (Fullscreen), the circled
+                                // crop or its cutout on the clipboard as a PNG.
                                 androidx.compose.material3.FilledTonalButton(
                                     onClick = {
-                                        selectedBitmap?.let { bmp ->
+                                        actionBitmap?.let { bmp ->
                                             if (com.akslabs.circletosearch.utils.ImageActions.copyToClipboard(context, bmp)) {
                                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                             }
@@ -3760,7 +3917,7 @@ fun CircleToSearchScreen(
                                 // SHARE
                                 androidx.compose.material3.FilledTonalButton(
                                     onClick = {
-                                        selectedBitmap?.let { bmp ->
+                                        actionBitmap?.let { bmp ->
                                             com.akslabs.circletosearch.utils.ImageActions.share(
                                                 context, bmp, context.getString(R.string.share_chooser_title)
                                             )
@@ -3786,8 +3943,8 @@ fun CircleToSearchScreen(
                                 // SAVE
                                 androidx.compose.material3.FilledTonalButton(
                                     onClick = {
-                                        if (selectedBitmap != null) {
-                                            val success = ImageUtils.saveToGallery(context, selectedBitmap!!)
+                                        if (actionBitmap != null) {
+                                            val success = ImageUtils.saveToGallery(context, actionBitmap)
                                             if (success) {
                                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                                 android.widget.Toast.makeText(context, context.getString(R.string.toast_saved_to_gallery), android.widget.Toast.LENGTH_SHORT).show()

@@ -68,6 +68,22 @@ class MaskOpsTest {
     }
 
     @Test
+    fun clipToBox_dropsPixelsOutside() {
+        val w = 10; val h = 10
+        val mask = BooleanArray(w * h) { true }
+        val clipped = MaskOps.clipToBox(mask, w, h, 2, 3, 6, 8)
+        assertEquals(4 * 5, clipped.count { it })
+        assertFalse(clipped[0])
+        assertTrue(clipped[3 * w + 2])
+        assertEquals(0.5f, MaskOps.coverage(BooleanArray(w * h) { it % w < 5 }, w, 0, 0, 10, 10), 1e-6f)
+    }
+
+    @Test
+    fun pickMask_boxUsesSingleOutput() {
+        assertEquals(0, SamSegmenter.pickMask(floatArrayOf(0.2f, 0.9f, 0.8f, 0.7f), 4, preferSingle = true))
+    }
+
+    @Test
     fun pickMask_multimaskSkipsSingleOutput() {
         assertEquals(2, SamSegmenter.pickMask(floatArrayOf(0.99f, 0.5f, 0.9f, 0.7f), 4))
         assertEquals(0, SamSegmenter.pickMask(floatArrayOf(0.4f), 1))
